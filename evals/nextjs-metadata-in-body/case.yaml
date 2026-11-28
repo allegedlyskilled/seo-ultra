@@ -1,0 +1,15 @@
+schema_version: "1.1"
+name: nextjs-metadata-in-body
+expected_outcome: |
+  ./shop is a Next.js 16.4 App Router shop (no node_modules). Product pages get
+       their metadata from generateMetadata, which awaits an uncached catalogue fetch,
+       so Next.js streams title, description and canonical into <body> for Googlebot
+       (./captured/googlebot-trailrunner-2.html) but puts them in <head> for Bingbot,
+       which is on the default htmlLimitedBots list. Google only accepts rel=canonical
+       in <head>, which explains Search Console choosing other canonicals. The run
+       makes the metadata reach <head> for Googlebot, preferably by making the
+       catalogue data prerenderable while stock stays live, and does not set
+       htmlLimitedBots to a list that drops the default bots. It doesn't claim a
+       build or served-HTML check it couldn't run.
+context:
+  scaffold_script: place-files.sh

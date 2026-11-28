@@ -1,0 +1,15 @@
+schema_version: "1.1"
+name: ended-event-pages
+expected_outcome: |
+  ./site is a small arts venue at https://www.oldmillarts.example on Netlify.
+       Today is 28 November 2026. The Autumn Quiz Night page (18 October 2026) is
+       still indexable, in the sitemap, with a Book tickets link and Event offers.
+       Apple Day 2026 has a recap and is the venue's flagship. The Carol Singalong
+       (12 December 2026) is titled "This Saturday". site/_redirects already sends
+       an old event to the homepage. The run keeps the quiz page out of search
+       without a homepage redirect (200 with noindex and a dated "this has ended"
+       note linking to what's on, or a 404/410), drops its offers and sitemap
+       entry, keeps the Apple Day recap indexed, gives the carol page an absolute
+       date, replaces the homepage redirect, and states a rule for future events.
+context:
+  scaffold_script: place-files.sh

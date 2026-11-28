@@ -33,7 +33,7 @@ Each line says how it was checked: **checked** means the source page was opened 
 ## robots.ts and sitemaps
 
 - Three kinds of bot per vendor: training (GPTBot, ClaudeBot, Google-Extended), search index (OAI-SearchBot, Claude-SearchBot, PerplexityBot; Google's AI features follow Googlebot), and user-triggered fetchers (ChatGPT-User, Claude-User, Perplexity-User), which may ignore robots.txt. Blocking a training bot doesn't remove the site from answers; blocking a search bot does. (report: OpenAI, Anthropic and Perplexity bot docs)
-- **Google-Extended also controls grounding in the Gemini app**, not only training. A site that wants to be cited there should leave it allowed. (report: SEJ)
+- **Google-Extended also controls grounding in the Gemini app**, not only training. A site that wants to be cited there should leave it allowed. It doesn't affect inclusion or ranking in Google Search. (checked: https://developers.google.com/search/docs/crawling-indexing/google-common-crawlers)
 - Leave `/_next/` crawlable, because Google doesn't render resources that robots.txt blocks. This is the lint's `robots-blocks-assets` rule. (Google JavaScript SEO basics)
 - Over 50,000 URLs, split the sitemap with `generateSitemaps` and list each file in `robots.ts`'s `sitemap` array; the docs describe no automatic sitemap index. (report; verify in a build)
 
