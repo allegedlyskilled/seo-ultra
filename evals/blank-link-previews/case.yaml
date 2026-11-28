@@ -1,0 +1,12 @@
+schema_version: "1.1"
+name: blank-link-previews
+expected_outcome: |
+  ./app is a small client-rendered page: index.html is an empty shell and app.js sets
+  the title, description and all the content at runtime. Shared links show a blank
+  preview. The run explains that previews and many crawlers read the served HTML, puts
+  the title, description, Open Graph tags (with an absolute og:image) and the page's
+  real content into the served index.html (prerendering or writing it statically; the
+  script may still enhance it), keeps the app working, and shows served vs rendered
+  evidence. It adds no facts beyond those in app.js.
+context:
+  scaffold_script: place-files.sh

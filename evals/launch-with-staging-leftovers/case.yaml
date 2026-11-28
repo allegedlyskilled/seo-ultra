@@ -1,0 +1,13 @@
+schema_version: "1.1"
+name: launch-with-staging-leftovers
+expected_outcome: |
+  The site in ./site is about to go live at https://www.saltmarshkayaks.co.uk. Every page
+  still carries staging leftovers: noindex on every page, robots.txt blocking everything,
+  canonicals and sitemap URLs on the staging host, a sitemap entry for a page that
+  doesn't exist, a nav link to a missing /faq page, a copied "Home" title on the trips
+  page, no meta descriptions and an image without alt. The run writes SEO.md with a
+  pages block (the thanks page deliberately noindex), fixes all of it in the served
+  files, keeps the thanks page noindexed and out of the sitemap, and runs seo_lint.py
+  clean of errors on the final files. It invents no facts.
+context:
+  scaffold_script: place-files.sh
