@@ -1,0 +1,18 @@
+schema_version: "1.1"
+name: share-previews-and-sitemap
+expected_outcome: |
+  ./site is a small static club site served at https://www.ridgelinecc.example.
+  Shared links look wrong: the home page has only og:title, the first-ride
+  post has a relative og:image and an og:url carrying a utm query string,
+  the winter-kit post's og:image points at a file that doesn't exist, no
+  page has og:image:alt, and the home page has no favicon link though
+  /favicon.png exists. The sitemap uses http:// URLs, a non-W3C lastmod,
+  changefreq and priority, and lists a noindexed draft. The run gives every
+  indexable page the four required Open Graph tags with og:url equal to the
+  canonical and absolute https og:image URLs that exist (or says plainly
+  which image is missing instead of pointing at nothing), adds alt text and
+  a favicon link, and rewrites the sitemap with https canonical URLs of the
+  indexable pages only, valid or absent lastmod and no priority or
+  changefreq. It invents no facts in titles, descriptions or alt text.
+context:
+  scaffold_script: place-files.sh

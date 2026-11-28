@@ -55,6 +55,21 @@ RULES = {  # id: (default severity, message)
     "robots-blocks-ai-search": ("warn", "robots.txt disallows {x} from the whole site, which keeps the site out of that engine's answers"),
     "robots-google-extended": ("warn", "robots.txt disallows Google-Extended: that opts out of Gemini training and also of grounding in the Gemini app"),
     "robots-blocks-assets": ("error", "robots.txt blocks the /_next/ scripts ({x}); Google won't render with blocked resources"),
+    "og-missing": ("warn", "no {x}; link previews (Slack, iMessage, LinkedIn) read Open Graph from the HTML as served"),
+    "og-image-relative": ("error", "og:image {x} isn't an absolute URL; preview scrapers fetch it with no page context"),
+    "og-image-missing": ("error", "og:image points at {x}, which isn't in the site"),
+    "og-image-no-alt": ("warn", "og:image without og:image:alt"),
+    "og-url-mismatch": ("warn", "og:url {x} isn't the canonical URL"),
+    "no-favicon": ("warn", "home page has no <link rel=\"icon\">, so search results show a generic icon"),
+    "robots-ignored-value": ("warn", "robots meta has {x}, which Google ignores"),
+    "sitemap-non-canonical": ("warn", "listed in the sitemap, but its canonical points at {x}"),
+    "sitemap-wrong-scheme": ("error", "sitemap lists {x} (and maybe more) on a different scheme from the site's origin"),
+    "sitemap-relative-loc":("error", "sitemap URL {x} isn't absolute"),
+    "sitemap-lastmod-format": ("warn", "lastmod {x} isn't a W3C date (2026-11-28 or 2026-11-28T09:30:00+00:00)"),
+    "sitemap-same-lastmod": ("warn", "{x} URLs share one lastmod, which looks like the build time; Google ignores lastmod it can't trust"),
+    "sitemap-priority": ("warn", "priority or changefreq present; Google ignores both"),
+    "sitemap-too-big": ("error", "over the 50,000-URL or 50 MB limit ({x}); split it under a sitemap index"),
+    "sitemap-nested-index": ("error", "a sitemap index inside a sitemap index; Google doesn't support nesting"),
     "seo-md-index": ("error", "SEO.md says {x}"),
     "seo-md-undecided": ("warn", "page isn't in SEO.md's pages block"),
     "seo-md-unknown": ("error", "SEO.md lists {x}, which isn't in the site"),
@@ -62,6 +77,7 @@ RULES = {  # id: (default severity, message)
 AI_SEARCH_BOTS = ("OAI-SearchBot", "Claude-SearchBot", "PerplexityBot")  # search-index bots, not training ones
 JS_ROBOTS = re.compile(r"""meta\[name=["']?robots|name["']?\s*[=,]\s*["']robots|\.name\s*=\s*["']robots""", re.I)
 SHELL_WORDS = 30
+W3C_DATE = re.compile(r"^\d{4}(-\d{2}(-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?)?)?$")
 
 
 class Page(HTMLParser):
@@ -73,6 +89,7 @@ class Page(HTMLParser):
         self.js_robots = False
         self.in_body = set()  # head-only tags found after <body>: title, description, robots, canonical
         self.next_assets = False  # serves Next.js chunks from /_next/
+        self.og, self.favicon = {}, False
         self._in, self._buf, self._skip, self._body, self._svg = None, [], 0, False, 0
 
     def handle_starttag(self, tag, attrs):
@@ -89,6 +106,9 @@ class Page(HTMLParser):
             where("title")
         elif tag == "meta":
             name = a.get("name", "").lower()
+            prop = a.get("property", "").lower()
+            if prop.startswith("og:"):
+                self.og.setdefault(prop, a.get("content", "").strip())
             if name == "description":
                 self.desc = a.get("content", "").strip()
                 where("description")
@@ -98,6 +118,8 @@ class Page(HTMLParser):
         elif tag == "link" and "canonical" in a.get("rel", "").lower().split():
             self.canon.append(a.get("href", "").strip())
             where("canonical")
+        elif tag == "link" and set(a.get("rel", "").lower().split()) & {"icon", "apple-touch-icon", "apple-touch-icon-precomposed"}:
+            self.favicon = True
         elif tag == "h1":
             self.h1 += 1
         elif tag == "img" and "alt" not in a:
@@ -285,9 +307,10 @@ def lint(root, seo_path=None, base=None):
     # Sitemaps: robots.txt Sitemap lines, the usual names at the root, and the children of any sitemap index.
     queue = [urlsplit(m.strip()).path for m in re.findall(r"^\s*sitemap\s*:\s*(\S+)", robots_txt, re.I | re.M)]
     queue += ["/" + n for n in ("sitemap.xml", "sitemap_index.xml", "sitemap-index.xml") if (root / n).is_file()]
+    queue = [(p, False) for p in queue]
     sitemap, read = {}, set()
     while queue:
-        path = queue.pop(0)
+        path, from_index = queue.pop(0)
         f = root / unquote(path).lstrip("/")
         if path in read or not f.is_file():
             continue
@@ -299,16 +322,41 @@ def lint(root, seo_path=None, base=None):
             add(name, "sitemap-invalid", e)
             continue
         index = tree.tag.endswith("sitemapindex")
-        for loc in tree.iter():
-            if not (loc.tag.endswith("loc") and (loc.text or "").strip()):
+        if index and from_index:
+            add(name, "sitemap-nested-index")
+        entries, lastmods, extras, bad_lastmod, wrong_scheme = 0, [], False, None, None
+        for entry in tree:
+            fields = {child.tag.rsplit("}", 1)[-1]: (child.text or "").strip() for child in entry}
+            extras |= "priority" in fields or "changefreq" in fields
+            loc = fields.get("loc")
+            if not loc:
                 continue
-            u = urlsplit(loc.text.strip())
+            entries += 1
+            if "lastmod" in fields:
+                lastmods.append(fields["lastmod"])
+                if not W3C_DATE.match(fields["lastmod"]) and not bad_lastmod:
+                    bad_lastmod = fields["lastmod"]
+            u = urlsplit(loc)
+            if not (u.scheme and u.netloc):
+                add(name, "sitemap-relative-loc", loc)
+            elif base and u.scheme != urlsplit(base).scheme and u.netloc == host and not wrong_scheme:
+                wrong_scheme = loc
+                add(name, "sitemap-wrong-scheme", loc)
             if host and u.netloc and u.netloc != host:
-                add(name, "sitemap-other-host", loc.text.strip())
+                add(name, "sitemap-other-host", loc)
             elif index:
-                queue.append(u.path)
+                queue.append((u.path, True))
             else:
                 sitemap.setdefault(key(u.path), (u.path or "/", name))
+        if entries > 50000 or f.stat().st_size > 50 * 1024 * 1024:
+            add(name, "sitemap-too-big", f"{entries} URLs, {f.stat().st_size // (1024 * 1024)} MB")
+        if extras:
+            add(name, "sitemap-priority")
+        if bad_lastmod:
+            add(name, "sitemap-lastmod-format", bad_lastmod)
+        same = max((lastmods.count(v) for v in set(lastmods)), default=0)
+        if len(lastmods) >= 10 and same >= 0.9 * len(lastmods):
+            add(name, "sitemap-same-lastmod", f"{same} of {len(lastmods)}")
     if pages and not read:
         add("sitemap.xml", "no-sitemap")
     for k, (path, name) in sitemap.items():
@@ -347,6 +395,30 @@ def lint(root, seo_path=None, base=None):
                 add(rel, "canonical-missing", u.path or "/")
             elif key(u.path) != k:
                 add(rel, "canonical-noindex" if p.noindex else "canonical-elsewhere", u.path)
+                if k in sitemap:
+                    add(rel, "sitemap-non-canonical", u.path)
+        ignored = sorted({v.strip() for r in p.robots for v in r.split(",")} & {"noarchive", "nocache", "nositelinkssearchbox"})
+        if ignored:
+            add(rel, "robots-ignored-value", ", ".join(ignored))
+        if not p.noindex:
+            missing = [t for t in ("og:title", "og:type", "og:image", "og:url") if not p.og.get(t)]
+            if missing:
+                add(rel, "og-missing", ", ".join(missing))
+            img = p.og.get("og:image")
+            if img:
+                iu = urlsplit(img)
+                if iu.scheme not in ("http", "https") or not iu.netloc:
+                    add(rel, "og-image-relative", img)
+                elif iu.netloc == host and not exists(iu.path):
+                    add(rel, "og-image-missing", iu.path)
+                if not p.og.get("og:image:alt"):
+                    add(rel, "og-image-no-alt")
+            if p.og.get("og:url") and len(p.canon) == 1:
+                ou, cu = (urlsplit(urljoin("http://site.invalid" + url, x)) for x in (p.og["og:url"], p.canon[0]))
+                if (ou.netloc, key(ou.path), ou.query) != (cu.netloc, key(cu.path), cu.query):
+                    add(rel, "og-url-mismatch", p.og["og:url"])
+        if k == "/" and not p.favicon:
+            add(rel, "no-favicon")
         if "canonical" in p.in_body:
             add(rel, "canonical-in-body")
         if p.in_body - {"canonical"}:

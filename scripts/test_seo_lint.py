@@ -6,7 +6,9 @@ import seo_lint as L
 
 GOOD = """<!doctype html><html lang="en"><head><title>{t}</title>
 <meta name="description" content="{t} description">
-<link rel="canonical" href="https://example.com{u}">
+<link rel="canonical" href="https://example.com{u}"><link rel="icon" href="/logo.png">
+<meta property="og:title" content="{t}"><meta property="og:type" content="website"><meta property="og:url" content="https://example.com{u}">
+<meta property="og:image" content="https://example.com/logo.png"><meta property="og:image:alt" content="Logo">
 <script type="application/ld+json">{{"@context": "https://schema.org", "@type": "WebSite", "name": "Example", "url": "https://example.com/"}}</script></head>
 <body><h1>{t}</h1><p>{words}</p><a href="/">Home</a> <a href="/about/">About</a> <a href="mailto:a@b.c">Mail</a>
 <a href="https://other.com/x">Out</a> <a href="/logo.png">Logo</a> <a href="#top">Top</a><img src="logo.png" alt=""></body></html>"""
@@ -80,8 +82,8 @@ with tempfile.TemporaryDirectory() as d:
     assert links == ["internal link to /missing, which isn't in the site"], links  # ../about resolves to /about
 
     fine = rules_for(F, "bad/fine.html")  # Googlebot group allows it; copies the about title and points canonical home
-    assert fine == {"duplicate-title", "duplicate-description", "canonical-elsewhere", "seo-md-undecided", "orphan-page"}, fine
-    assert rules_for(F, "app/index.html") == {"empty-shell", "js-robots", "h1-count", "orphan-page"}, rules_for(F, "app/index.html")
+    assert fine == {"duplicate-title", "duplicate-description", "canonical-elsewhere", "seo-md-undecided", "orphan-page", "sitemap-non-canonical"}, fine
+    assert rules_for(F, "app/index.html") == {"empty-shell", "js-robots", "h1-count", "orphan-page", "og-missing"}, rules_for(F, "app/index.html")
     assert {f["message"] for f in F if f["rule"] == "sitemap-missing-page"} == {"sitemap.xml lists /nope/, which isn't in the site"}
     assert [f["message"] for f in F if f["rule"] == "seo-md-unknown"] == ["SEO.md lists /ghost/, which isn't in the site"]
 
@@ -154,15 +156,55 @@ with tempfile.TemporaryDirectory() as d:
     (root / "robots.txt").write_text("User-agent: *\nDisallow: /_next/\n\nUser-agent: OAI-SearchBot\nUser-agent: GPTBot\n"
                                      "Disallow: /\n\nUser-agent: Google-Extended\nDisallow: /\n")
     _, F = L.lint(root)
-    assert rules_for(F, "e/index.html") == {"canonical-in-body", "metadata-in-body"}, rules_for(F, "e/index.html")
+    assert rules_for(F, "e/index.html") == {"canonical-in-body", "metadata-in-body", "og-missing"}, rules_for(F, "e/index.html")
     assert [f["message"] for f in F if f["rule"] == "metadata-in-body"][0].startswith("description, title after <body>")
     assert rules_for(F, "old/index.html") == {"canonical-noindex"}, rules_for(F, "old/index.html")
-    assert rules_for(F, "index.html") == {"no-site-name"}, rules_for(F, "index.html")
+    assert rules_for(F, "index.html") == {"no-site-name", "og-missing", "no-favicon"}, rules_for(F, "index.html")
     assert rules_for(F, "robots.txt") == {"robots-blocks-ai-search", "robots-google-extended", "robots-blocks-assets"}
     assert [f["message"] for f in F if f["rule"] == "robots-blocks-ai-search"] == [
         "robots.txt disallows OAI-SearchBot from the whole site, which keeps the site out of that engine's answers"]
     # a blanket Disallow: / is reported per page, not again per AI bot
     (root / "robots.txt").write_text("User-agent: *\nDisallow: /\n")
     assert not {"robots-blocks-ai-search", "robots-google-extended"} & {f["rule"] for f in L.lint(root)[1]}
+
+# Open Graph and sitemap hygiene
+with tempfile.TemporaryDirectory() as d:
+    root = pathlib.Path(d)
+    (root / ".git").mkdir()
+    (root / "logo.png").write_bytes(b"")
+    home = GOOD.format(t="Home", u="/", words=WORDS).replace('<a href="/about/">About</a>', '<a href="/a/">A</a> <a href="/b/">B</a>')
+    (root / "index.html").write_text(home)
+    pages = {"a": home.replace('content="https://example.com/logo.png"', 'content="/logo.png"').replace("<title>Home", "<title>A")
+                      .replace('content="https://example.com/"', 'content="https://example.com/a/?ref=x"')
+                      .replace('href="https://example.com/"', 'href="https://example.com/a/"').replace("Home description", "A description"),
+             "b": home.replace("logo.png", "gone.png").replace('<meta property="og:image:alt" content="Logo">', "")
+                      .replace('href="https://example.com/"', 'href="https://example.com/b/"').replace('content="https://example.com/"', 'content="https://example.com/b/"')
+                      .replace("<title>Home", "<title>B").replace("Home description", "B description")
+                      .replace("<head>", '<head><meta name="robots" content="noarchive, max-image-preview:large">')}
+    for name, html in pages.items():
+        (root / name).mkdir()
+        (root / name / "index.html").write_text(html)
+    urls = "".join(f"<url><loc>https://example.com/p{i}/</loc><lastmod>2026-11-28T10:00:00Z</lastmod><priority>0.5</priority></url>" for i in range(10))
+    (root / "sitemap.xml").write_text('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+                                      '<url><loc>/a/</loc><lastmod>28/11/2026</lastmod></url>' + urls + "</urlset>")
+    (root / "robots.txt").write_text("User-agent: *\nAllow: /\nSitemap: https://example.com/index-a.xml\n")
+    (root / "index-a.xml").write_text('<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+                                      '<sitemap><loc>https://example.com/index-b.xml</loc></sitemap></sitemapindex>')
+    (root / "index-b.xml").write_text('<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"></sitemapindex>')
+    _, F = L.lint(root, None, "https://example.com")
+    assert {"og-image-relative", "og-url-mismatch"} <= rules_for(F, "a/index.html"), rules_for(F, "a/index.html")
+    assert {"og-image-missing", "og-image-no-alt", "robots-ignored-value"} <= rules_for(F, "b/index.html"), rules_for(F, "b/index.html")
+    assert [f["message"] for f in F if f["rule"] == "robots-ignored-value"] == ["robots meta has noarchive, which Google ignores"]
+    assert not {"og-missing", "og-image-relative", "og-url-mismatch", "no-favicon"} & rules_for(F, "index.html")
+    assert {"sitemap-relative-loc", "sitemap-lastmod-format", "sitemap-same-lastmod", "sitemap-priority"} <= rules_for(F, "sitemap.xml"), rules_for(F, "sitemap.xml")
+    assert rules_for(F, "index-b.xml") == {"sitemap-nested-index"} and "sitemap-nested-index" not in rules_for(F, "index-a.xml")
+    for good in ("2026", "2026-11", "2026-11-28", "2026-11-28T09:30Z", "2026-11-28T09:30:00+01:00", "2026-11-28T09:30:00.5Z"):
+        assert L.W3C_DATE.match(good), good
+    for bad in ("28/11/2026", "2026-11-28 09:30", "2026-11-28T09:30:00"):
+        assert not L.W3C_DATE.match(bad), bad
+    (root / "sitemap.xml").write_text('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://example.com/</loc></url>'
+                                      '<url><loc>http://example.com/a/</loc></url></urlset>')
+    wrong = [f["message"] for f in L.lint(root, None, "https://example.com")[1] if f["rule"] == "sitemap-wrong-scheme"]
+    assert len(wrong) == 1 and "http://example.com/" in wrong[0], wrong
 
 print("ok")
