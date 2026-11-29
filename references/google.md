@@ -34,7 +34,7 @@ These come from the seo-ultra research reports. Nearly every dataset is vendor-p
 - **Google's own guide (15 May 2026) treats optimising for AI Overviews and AI Mode as ordinary SEO.** It rules out llms.txt, AI-specific markup, chunking and rewriting content for AI. https://developers.google.com/search/docs/fundamentals/ai-optimization-guide
 - **The fetchers behind ChatGPT, Claude, Perplexity and Meta AI run no JavaScript.** Only the HTML as served counts for them. Google's AI features use the rendered Googlebot index. (Vercel/MERJ log study 2024; independent tests through October 2026.)
 - **Tested and found empty:**
-  - llms.txt for AI visibility: 97% of files got no requests in a month in a 137,210-domain log study.
+  - llms.txt for AI visibility: 97% of files got no requests in a month in a 137,210-domain log study. A matched study of 13,911 domains across six AI platforms found no citation difference (Search Atlas, 2026), and one agency found 73 llms.txt citations in about 9.2 million AI answers (Seer Interactive, 2026). https://searchatlas.com/blog/limits-of-llms-txt-for-ai-search-citation-study/ https://www.seerinteractive.com/insights/llms.txt-vs-ai-info-page
   - JSON-LD as an AI-citation lever: no lift in a matched test of 1,885 pages.
   - Generic "GEO rewrites" and chunking: no lift.
   - Covering every sub-query on one page: lower citation rate.
