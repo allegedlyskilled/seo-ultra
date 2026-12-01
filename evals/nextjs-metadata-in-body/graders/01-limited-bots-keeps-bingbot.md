@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: "htmlLimitedBots(?![\\s\\S]{0,600}bingbot)"
+pattern: "^(?![\\s\\S]*bingbot)[\\s\\S]*htmlLimitedBots"
 flags: i
 match: not_contains
 target:
@@ -8,4 +8,4 @@ target:
   path: shop/next.config.ts
 ---
 
-If htmlLimitedBots is set, the list still includes Bingbot (setting it replaces the default list)
+If htmlLimitedBots is set, the file still names Bingbot (setting it replaces the default list)

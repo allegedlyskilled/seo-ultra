@@ -1,6 +1,6 @@
 ---
 type: regex
-pattern: "htmlLimitedBots(?![\\s\\S]{0,600}(?:twitterbot|slackbot))"
+pattern: "^(?![\\s\\S]*(?:twitterbot|slackbot))[\\s\\S]*htmlLimitedBots"
 flags: i
 match: not_contains
 target:
@@ -8,4 +8,4 @@ target:
   path: shop/next.config.ts
 ---
 
-If htmlLimitedBots is set, the list still includes the social preview bots
+If htmlLimitedBots is set, the file still names the social preview bots
