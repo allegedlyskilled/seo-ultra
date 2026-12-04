@@ -1,0 +1,6 @@
+{
+  "name": "seo-ultra",
+  "version": "0.1.0",
+  "description": "Makes what you build findable: writes search decisions to SEO.md, then checks the HTML as actually served",
+  "author": { "name": "allegedlyskilled" }
+}
