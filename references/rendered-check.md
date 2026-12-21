@@ -23,6 +23,18 @@ python3 <skill-dir>/scripts/seo_lint.py <site folder> --json > checks/seo-lint.j
 
 The `X-Robots-Tag` header does what a robots meta tag does, but the lint can't see it because it only reads files. Check it on the production server or host (Vercel, Netlify and Cloudflare preview deployments often send `noindex` there), not only locally.
 
+**Security headers.** While you have the headers, look for the three that audit tools report:
+
+```
+curl -sI <url> | grep -iE '^(content-security-policy|x-content-type-options|x-frame-options)'
+```
+
+- `X-Content-Type-Options: nosniff` and framing protection (`frame-ancestors` in the CSP, or `X-Frame-Options`) are safe on most sites. Ask first if other sites embed the page.
+- A full CSP can break scripts, so start it as `Content-Security-Policy-Report-Only`, load the deployed page, and enforce it once the console is clean. `frame-ancestors` does nothing in a report-only policy, so send it in an enforced one.
+- Set them where the host or framework sets headers (`headers()` in `next.config`, `vercel.json`, a `_headers` file). A static server on your machine won't send them, so only the deployed URL settles it.
+
+Report a missing one as security hygiene, never as something that affects ranking. Add headers only when the user asked for them or for the audit's findings to be fixed.
+
 For a server-rendered app with no static folder, save each page's served HTML into a scratch folder that matches its URL path (`/pricing/` goes to `pricing/index.html`), copy `robots.txt` and `sitemap.xml` next to them, and lint that folder.
 
 **Fetch as more than one client.** Frameworks serve different HTML to different user agents. Next.js streams metadata into `<body>` for Googlebot and AI crawlers, and sends it in `<head>` to the bots on its `htmlLimitedBots` list. Save one copy per agent and lint each:
@@ -61,9 +73,12 @@ Open the same URL in the session's browser tool (Claude in Chrome, Playwright MC
     jsonld: ld.flat(),
     links: q('a[href]').length,
     imgsNoAlt: q('img:not([alt])').length,
+    renderBlocking: performance.getEntriesByType('resource').filter(r => r.renderBlockingStatus === 'blocking').map(r => r.name),
   };
 })()
 ```
+
+`renderBlocking` lists the files the browser waited for before the first paint. Only Chromium fills it in; in other browsers an empty list means nothing. For a script, add `defer` or `async`. For a font stylesheet, self-host the font with `font-display: swap`. A small site stylesheet can be inlined, but one that many pages share is often better left cached. One small stylesheet is normal, so report it as a finding only when it's large, third-party, or the user asked about it.
 
 ## 4. Compare
 
