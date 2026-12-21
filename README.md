@@ -1,4 +1,4 @@
-# seo-ultra
+# <img src=".claude-plugin/icon.svg" alt="" width="48" align="absmiddle"> seo-ultra
 
 A Claude Code skill that writes search decisions into SEO.md before touching titles or schema, then checks the HTML as it is actually served. The decisions are one intent and one canonical URL per page, what stays out of Search, and which facts markup may use. It catches the problems agents miss because they read the source: a staging `noindex` that shipped, a sitemap listing pages robots.txt blocks, canonicals on the wrong host, and an SPA whose served HTML is empty. It also refuses invented reviews, search volumes and ranking promises. It records lessons from corrections in `references/learned.md`.
 
