@@ -80,6 +80,27 @@ Open the same URL in the session's browser tool (Claude in Chrome, Playwright MC
 
 `renderBlocking` lists the files the browser waited for before the first paint. Only Chromium fills it in; in other browsers an empty list means nothing. For a script, add `defer` or `async`. For a font stylesheet, self-host the font with `font-display: swap`. A small site stylesheet can be inlined, but one that many pages share is often better left cached. One small stylesheet is normal, so report it as a finding only when it's large, third-party, or the user asked about it.
 
+**Phone copy.** Google indexes the phone version. Fetch the page with a phone user agent and compare it with the desktop copy:
+
+```
+curl -s -A "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)" -o checks/phone.html <url>
+```
+
+If the HTML is the same, the content and metadata are too. If it differs, or phones are sent to another URL, compare the title, description, robots, canonical, H1, links, word count and JSON-LD. Then open the page at a phone width and run the snippet again: a script that removes content on small screens only shows up there.
+
+**Lab speed.** In the same browser, on a fresh load:
+
+```js
+new Promise(done => {
+  const v = { lcp: 0, cls: 0 };
+  new PerformanceObserver(l => l.getEntries().forEach(e => { v.lcp = Math.round(e.startTime); })).observe({ type: 'largest-contentful-paint', buffered: true });
+  new PerformanceObserver(l => l.getEntries().forEach(e => { if (!e.hadRecentInput) v.cls += e.value; })).observe({ type: 'layout-shift', buffered: true });
+  setTimeout(() => done(v), 1000);
+})
+```
+
+`lcp` is in milliseconds. Good is under 2,500 for `lcp` and under 0.1 for `cls`. Say it's one lab load on this machine's connection, never what visitors get. INP needs real interactions, so report it as unknown. Only Chromium supports all of this.
+
 ## 4. Compare
 
 Write down both results side by side, per page:

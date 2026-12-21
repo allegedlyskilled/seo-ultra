@@ -11,8 +11,16 @@ Changelog for everything below: https://developers.google.com/search/updates. On
 - **Canonicals belong in the served HTML.** A canonical injected by script is picked up when the page renders, but Google advises against it. If the served HTML has one, it should match the rendered one. https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls
 - **Use a canonical, not noindex, for duplicates and A/B variants.** noindex removes the page from Search completely. https://developers.google.com/search/docs/crawling-indexing/website-testing
 - **SPA error views need a real 404 status, or noindex set in the served HTML.** Otherwise they become soft 404s. https://developers.google.com/search/docs/crawling-indexing/javascript/fix-search-javascript
-- **404 and 410 are treated the same for indexing, and a removed URL redirected to the homepage or an unrelated page is a soft 404.** https://developers.google.com/search/docs/crawling-indexing/troubleshoot-crawling-errors
+- **Google documents 404 and 410 as the same for indexing (`learned.md` has a site owner seeing otherwise in Search Console), and a removed URL redirected to the homepage or an unrelated page is a soft 404.** https://developers.google.com/search/docs/crawling-indexing/troubleshoot-crawling-errors
 - **robots.txt blocks crawling, not indexing.** A disallowed URL can still be indexed from links, without its content. To keep a page out of Search, let it be crawled and give it noindex. https://developers.google.com/search/docs/crawling-indexing/robots/intro
+
+## Lists, filters, phones and redirects (checked 2026-12-21)
+
+- **Each page of a paginated list is its own canonical.** Google says not to use page 1 as the canonical for the rest, to give each page a unique URL such as `?page=n`, and to link each page to the next with `<a href>`. Its crawlers don't click buttons, and they ignore URL fragments. https://developers.google.com/search/docs/specialty/ecommerce/pagination-and-incremental-page-loading
+- **Filter URLs:** disallow the ones that needn't be crawled in robots.txt, or put filters in the URL fragment. Canonical and nofollow work less well over time. A combination with no results returns 404, not a redirect to an error page. https://developers.google.com/crawling/docs/faceted-navigation
+- **Google indexes the phone version.** A responsive page serves one HTML and is fine. A site that serves phones different HTML or a separate URL needs the same content, structured data and robots tags on both, and equivalent titles and descriptions. https://developers.google.com/search/docs/crawling-indexing/mobile/mobile-sites-mobile-first-indexing
+- **A bot follows only its own robots.txt group.** Named groups aren't combined with `*`, so a named group has to repeat every shared rule it should keep. This is the lint's `robots-group-drops-rules` rule. Anything past 500 KiB is ignored. https://developers.google.com/crawling/docs/robots-txt/robots-txt-spec
+- **Google follows up to 10 redirect hops by default.** Aim for one, and treat three or more as something to fix. https://developers.google.com/crawling/docs/troubleshooting/http-status-codes
 
 ## Structured data (checked 2026-11-28)
 

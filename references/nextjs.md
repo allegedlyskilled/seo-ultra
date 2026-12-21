@@ -20,7 +20,7 @@ Each line says how it was checked: **checked** means the source page was opened 
 
 - `redirects()` in `next.config.ts` runs before rendering. `permanent: true` returns a 308, which Google reads as permanent. A 307 is temporary for Google, and Bing tolerates temporary redirects for less than two days. Every permanent move must be an explicit 301 or 308. (report: Vercel and Google redirect docs)
 - **A removed URL redirected to the homepage or an unrelated page is a soft 404** (checked: https://developers.google.com/search/docs/crawling-indexing/troubleshoot-crawling-errors). Redirect only to a true replacement; otherwise return 404 or 410.
-- **404 and 410 are treated the same for indexing** (checked, same page). Use 410 for records that existed and were removed on purpose, and 404 for URLs that never existed. A catch-all that returns 410 for every unknown slug blurs the two.
+- **Google documents 404 and 410 as the same for indexing** (checked, same page), though `learned.md` has a case for 410. Use 410 for records that existed and were removed on purpose, and 404 for URLs that never existed. A catch-all that returns 410 for every unknown slug blurs the two.
 - If the site doesn't publish `llms.txt`, make sure that path returns a real 404. Catch-all routes often return a 200 HTML page there. (report: Common Crawl, July 2026)
 
 ## Vercel

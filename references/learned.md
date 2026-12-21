@@ -18,4 +18,9 @@ Entries are added, never silently rewritten. When the list passes about 20 entri
 
 ## Entries
 
-None yet.
+### 2026-12-21: 410 for deliberate removals
+- Seen: on a live site, removed pages that answered 404 did worse in Search Console than ones that answered 410
+- Rule: return 410 for anything removed on purpose, and don't talk a user out of it because the docs call the two equal. Keep 404 for URLs that never existed
+- Why: removed pages left on 404 can go on showing up as problems in Search Console
+- Source: user correction, from one site's Search Console. Google's docs treat all 4xx codes except 429 the same (https://developers.google.com/crawling/docs/troubleshooting/http-status-codes, checked 2026-12-21), so call this an observation and not Google's rule
+- Check: curl each removed URL and confirm 410, then a made-up URL and confirm 404
