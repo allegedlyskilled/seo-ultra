@@ -54,12 +54,14 @@ RULES = {  # id: (default severity, message)
     "no-site-name": ("warn", "home page has no WebSite JSON-LD with a name, so Google may label results with the bare domain"),
     "robots-blocks-ai-search": ("warn", "robots.txt disallows {x} from the whole site, which keeps the site out of that engine's answers"),
     "robots-google-extended": ("warn", "robots.txt disallows Google-Extended: that opts out of Gemini training and also of grounding in the Gemini app"),
+    "robots-group-drops-rules": ("warn", "the {x} from the * group; a bot follows only its own group, so repeat the rules it should keep"),
     "robots-blocks-assets": ("error", "robots.txt blocks the /_next/ scripts ({x}); Google won't render with blocked resources"),
     "og-missing": ("warn", "no {x}; link previews (Slack, iMessage, LinkedIn) read Open Graph from the HTML as served"),
     "og-image-relative": ("error", "og:image {x} isn't an absolute URL; preview scrapers fetch it with no page context"),
     "og-image-missing": ("error", "og:image points at {x}, which isn't in the site"),
     "og-image-no-alt": ("warn", "og:image without og:image:alt"),
     "og-url-mismatch": ("warn", "og:url {x} isn't the canonical URL"),
+    "mixed-content": ("error", "loads {x} over http:// on an https site; browsers block it or try to upgrade it"),
     "no-favicon": ("warn", "home page has no <link rel=\"icon\">, so search results show a generic icon"),
     "robots-ignored-value": ("warn", "robots meta has {x}, which Google ignores"),
     "sitemap-non-canonical": ("warn", "listed in the sitemap, but its canonical points at {x}"),
@@ -90,11 +92,16 @@ class Page(HTMLParser):
         self.in_body = set()  # head-only tags found after <body>: title, description, robots, canonical
         self.next_assets = False  # serves Next.js chunks from /_next/
         self.og, self.favicon = {}, False
+        self.insecure = []  # files the page loads over http://
         self._in, self._buf, self._skip, self._body, self._svg = None, [], 0, False, 0
 
     def handle_starttag(self, tag, attrs):
         a = {k.lower(): (v or "") for k, v in attrs}
         where = self.in_body.add if self._body else (lambda _: None)
+        loads = [a.get("src", ""), a.get("poster", "")] + [c.split()[0] for c in a.get("srcset", "").split(",") if c.split()]
+        if tag == "link" and set(a.get("rel", "").lower().split()) & {"stylesheet", "icon", "preload", "modulepreload", "manifest"}:
+            loads.append(a.get("href", ""))
+        self.insecure += [u.strip() for u in loads if u.strip().lower().startswith("http://")]
         if tag == "html":
             self.lang = a.get("lang", "").strip() or None
         elif tag == "body":
@@ -294,6 +301,13 @@ def lint(root, seo_path=None, base=None):
             add("robots.txt", "robots-blocks-ai-search", bot)
     if robots_has_group(robots_txt, "google-extended") and blocked_by(robots_rules(robots_txt, "google-extended"), "/"):
         add("robots.txt", "robots-google-extended")
+    if not blocked_by(rules, "/"):
+        shared = {pat for allow, pat in robots_rules(robots_txt, "*") if pat and not allow}
+        for agent in sorted({a for agents, _ in robots_groups(robots_txt) for a in agents if a != "*"}):
+            own = robots_rules(robots_txt, agent)
+            lost = sorted(p for p in shared if not blocked_by(own, p.replace("*", "x").rstrip("$")))
+            if lost:
+                add("robots.txt", "robots-group-drops-rules", f"{agent} group drops Disallow: {', '.join(lost)}")
     if any(p.next_assets for _, _, p in pages.values()) and blocked_by(rules, "/_next/static/chunks/app.js"):
         add("robots.txt", "robots-blocks-assets", "Disallow: " + blocked_by(rules, "/_next/static/chunks/app.js"))
 
@@ -417,6 +431,8 @@ def lint(root, seo_path=None, base=None):
                 ou, cu = (urlsplit(urljoin("http://site.invalid" + url, x)) for x in (p.og["og:url"], p.canon[0]))
                 if (ou.netloc, key(ou.path), ou.query) != (cu.netloc, key(cu.path), cu.query):
                     add(rel, "og-url-mismatch", p.og["og:url"])
+        if p.insecure and base and urlsplit(base).scheme == "https":
+            add(rel, "mixed-content", p.insecure[0] + (f" and {len(p.insecure) - 1} more" if len(p.insecure) > 1 else ""))
         if k == "/" and not p.favicon:
             add(rel, "no-favicon")
         if "canonical" in p.in_body:

@@ -207,4 +207,18 @@ with tempfile.TemporaryDirectory() as d:
     wrong = [f["message"] for f in L.lint(root, None, "https://example.com")[1] if f["rule"] == "sitemap-wrong-scheme"]
     assert len(wrong) == 1 and "http://example.com/" in wrong[0], wrong
 
+with tempfile.TemporaryDirectory() as d:
+    root = pathlib.Path(d)
+    page = GOOD.format(t="Home", u="/", words=WORDS)
+    (root / "index.html").write_text(page.replace('src="logo.png"', 'src="http://cdn.example/a.png" srcset="/b.png 1x, http://cdn.example/c.png 2x"'))
+    (root / "robots.txt").write_text("User-agent: *\nDisallow: /admin/\nDisallow: /*?sort=\n\nUser-agent: GPTBot\nAllow: /\n\n"
+                                     "User-agent: Bingbot\nDisallow: /admin/\nDisallow: /*?sort=\n\nUser-agent: ClaudeBot\nDisallow: /\n")
+    _, F = L.lint(root, None, "https://example.com")
+    assert [f["message"] for f in F if f["rule"] == "mixed-content"][0].startswith("loads http://cdn.example/a.png and 1 more"), F
+    dropped = [f["message"] for f in F if f["rule"] == "robots-group-drops-rules"]
+    assert len(dropped) == 1 and dropped[0].startswith("the gptbot group drops Disallow: /*?sort=, /admin/"), dropped
+    assert "mixed-content" not in rules_for(L.lint(root, None, "http://example.com")[1], "index.html")
+    (root / "index.html").write_text(page.replace('href="https://other.com/x"', 'href="http://other.com/x"'))
+    assert "mixed-content" not in rules_for(L.lint(root, None, "https://example.com")[1], "index.html")
+
 print("ok")
