@@ -37,6 +37,7 @@ It does not do keyword research, backlinks or rank tracking. It has no live sear
 - **New site, launch, migration or a "why isn't it indexed" question:** everything below.
 - **New page on a site with SEO.md:** add its line to SEO.md first, then Steps 2 and 3.
 - **Small fix (a title, a broken link):** fix it, rebuild, lint, and fetch that one page's served HTML.
+- **"Audit this site" with a URL:** the `/seo-ultra:audit` command (`commands/audit.md`) runs `scripts/site_audit.py` on the live site, then the browser and judgement passes, and writes a ranked report. Follow those steps even when nobody typed the command.
 - **A report from another audit tool** (a screenshot, PDF or pasted list): treat each finding as a claim. Check it on the live page first, with curl for headers and tags and the browser snippet for render-blocking files (`references/rendered-check.md`). Then answer every finding in the report: confirmed and fixed, not true of the page, or out of scope. Say which findings affect Search and which are security, speed or conversion. If the report shows only some of its findings, ask for the rest.
 
 Whatever the size, the hand-back rule in Step 3 applies: claim only what you saw.

@@ -8,6 +8,15 @@ The `evals/` folder has test cases in the `claude plugin eval` layout.
 
 ## Install
 
+As a plugin, which also adds the `/seo-ultra:audit` command:
+
+```
+/plugin marketplace add allegedlyskilled/marketplace
+/plugin install seo-ultra@allegedlyskilled
+```
+
+Or as a plain skill, without the command:
+
 ```
 git clone git@github.com:allegedlyskilled/seo-ultra.git ~/.claude/skills/seo-ultra
 ```
@@ -21,6 +30,16 @@ python3 ~/.claude/skills/seo-ultra/scripts/seo_lint.py <the folder your server s
 ```
 
 Run it on the build output for a framework (`dist`, `out`, `build`), or on the folder of plain HTML. It reads `robots.txt` and `sitemap.xml` at that folder's root, plus the nearest `SEO.md` above it. Standard library only; it changes nothing. Its self-test is `python3 scripts/test_seo_lint.py`.
+
+## Live audit
+
+```
+/seo-ultra:audit https://example.com
+```
+
+Checks a live site the way online SEO checkers do, read-only. A script fetches the home page and up to 20 sitemap pages as Googlebot, Bingbot and OAI-SearchBot. It checks redirects, a made-up URL's status, security headers, robots.txt, the sitemap, links, `og:image`, files that block the first paint, and everything the lint checks. A browser pass then measures lab speed at desktop and phone sizes, and Claude adds conversion checks, such as whether the first screen has a clear call to action, marked as opinion. The report goes to `checks/audit/<host>-<date>.md`, with each finding ranked High, Medium or Low and given its evidence, business impact and fix. There's no score out of 100 and no ranking promise.
+
+The script also runs alone: `python3 scripts/site_audit.py <url> [--pages N] [--json]`. Its self-test is `python3 scripts/test_site_audit.py`.
 
 ## Hooks (optional)
 
