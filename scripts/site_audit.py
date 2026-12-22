@@ -28,6 +28,9 @@ AGENTS = {
     "bingbot": "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)",
     "OAI-SearchBot": "Mozilla/5.0 (compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot)",
 }
+# Some servers answer bots with Markdown when Accept doesn't ask for HTML, so each bot is asked both ways.
+ACCEPTS = {"browser-style": "text/html,application/xhtml+xml,*/*;q=0.8", "*/*": "*/*"}
+REDIRECTS = (301, 302, 303, 307, 308)
 TIMEOUT = 15
 # Lint rules that need the whole site on disk; the audit checks these over HTTP instead.
 FILE_ONLY = {"broken-link", "canonical-missing", "og-image-missing", "sitemap-missing-page", "orphan-page",
@@ -44,10 +47,10 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 OPENER = urllib.request.build_opener(NoRedirect)
 
 
-def fetch(url, agent="Googlebot"):
+def fetch(url, agent="Googlebot", accept=ACCEPTS["browser-style"]):
     """One GET without following redirects: (status, headers, body bytes, seconds)."""
     req = urllib.request.Request(url, headers={"User-Agent": AGENTS.get(agent, agent), "Accept-Encoding": "gzip, deflate",
-                                               "Accept": "text/html,application/xhtml+xml,*/*;q=0.8"})
+                                               "Accept": accept})
     start = time.monotonic()
     try:
         r = OPENER.open(req, timeout=TIMEOUT)
@@ -72,7 +75,7 @@ def follow(url, agent="Googlebot", hops=10):
     for _ in range(hops + 1):
         status, headers, body, _ = fetch(url, agent)
         chain.append((url, status))
-        if status in (301, 302, 303, 307, 308) and headers.get("location"):
+        if status in REDIRECTS and headers.get("location"):
             url = urljoin(url, headers["location"])
             continue
         return chain, headers, body
@@ -109,7 +112,14 @@ def audit(url, pages=20, out="checks/audit"):
     findings, metrics = [], {}
 
     def add(severity, category, title, evidence, where=""):
+        if any(f["title"] == title and f["url"] == where for f in findings):
+            return
         findings.append({"severity": severity, "category": category, "title": title, "evidence": evidence, "url": where})
+
+    def dead_end(code, hdrs, u, where):
+        if code in REDIRECTS and not hdrs.get("location"):
+            add("High", "Search", "Redirect with no Location header", f"{u} answered {code} with no Location, a dead end for crawlers", where)
+            return True
 
     if "://" not in url:
         url = "https://" + url
@@ -121,7 +131,7 @@ def audit(url, pages=20, out="checks/audit"):
     origin = f"{parts.scheme}://{parts.netloc}"
     host = parts.hostname or ""
     metrics.update(origin=origin, home_status=status)
-    if status != 200:
+    if not dead_end(status, headers, final, final) and status != 200:
         add("High", "Search", "Home page doesn't return 200", f"{final} answered {status}", final)
 
     # Every spelling of the origin should reach it in one permanent hop.
@@ -130,10 +140,10 @@ def audit(url, pages=20, out="checks/audit"):
         bare = host[4:] if host.startswith("www.") else host
         variants = {f"{s}://{h}/" for s in ("http", "https") for h in (bare, "www." + bare)} - {origin + "/"}
     with cf.ThreadPoolExecutor(6) as pool:
-        chains = dict(zip(variants, pool.map(lambda v: follow(v)[0], variants)))
-    for v, c in sorted(chains.items()):
+        chains = dict(zip(variants, pool.map(follow, variants)))
+    for v, (c, vh, _) in sorted(chains.items()):
         end, code = c[-1]
-        if code is None:
+        if code is None or dead_end(code, vh, end, v):
             continue
         if code != 200 or urlsplit(end).netloc != parts.netloc:
             add("Medium", "Search", "Another spelling of the site doesn't reach it", f"{v} ends at {end} ({code})", v)
@@ -201,6 +211,8 @@ def audit(url, pages=20, out="checks/audit"):
     for u, ((code, hdrs, html, secs), _) in got.items():
         if u == final:
             metrics["home_response_seconds"] = round(secs, 2)
+        if dead_end(code, hdrs, u, u):
+            continue
         if code != 200:
             add("High", "Search", "Sitemap lists a URL that isn't 200", f"{u} answered {code}", u)
             continue
@@ -238,6 +250,8 @@ def audit(url, pages=20, out="checks/audit"):
         results = dict(zip(checks, pool.map(lambda u: follow(u, hops=5), checks)))
     for u, (c, hdrs, _) in results.items():
         code = c[-1][1]
+        if dead_end(code, hdrs, c[-1][0], u):
+            continue
         if u in images:
             if code != 200 or not hdrs.get("content-type", "").startswith("image/"):
                 add("High", "Search", "og:image doesn't return an image", f"{u} answered {code} {hdrs.get('content-type', '')}", images[u])
@@ -260,29 +274,55 @@ def audit(url, pages=20, out="checks/audit"):
         add("Low", "Speed", "Several or large stylesheets block the first paint",
             f"{len(sheets)} stylesheet(s), {sum(sizes.values()) // 1024} KB uncompressed", final)
 
-    # A made-up URL must not answer 200.
-    probe = f"{origin}/seo-ultra-audit-{secrets.token_hex(4)}"
-    ps = follow(probe)[0][-1][1]
-    metrics["missing_url_status"] = ps
-    if ps == 200:
-        add("High", "Search", "Missing pages answer 200 (soft 404)", f"{probe} answered 200", probe)
-    elif ps and ps not in (404, 410):
-        add("Medium", "Search", "Missing pages don't answer 404", f"{probe} ended with {ps}", probe)
+    # Made-up URLs at the root and under each section the sitemap lists, each asked twice: a page that
+    # renders on first request can answer 200 once and 404 from the cache afterwards.
+    token = secrets.token_hex(4)
+    sections = dict.fromkeys("/" + urlsplit(u).path.strip("/").split("/")[0] + "/" for u in targets[1:] if "/" in urlsplit(u).path.strip("/"))
+    probes = [f"{origin}{s}seo-ultra-audit-{token}" for s in ["/", *list(sections)[:4]]]
+    with cf.ThreadPoolExecutor(6) as pool:
+        first = dict(zip(probes, pool.map(follow, probes)))
+        time.sleep(1)
+        again = dict(zip(probes + targets, pool.map(lambda u: fetch(u)[0], probes + targets)))
+    metrics["missing_url_status"] = first[probes[0]][0][-1][1]
+    for probe, (c, ph, _) in first.items():
+        ps, ps2 = c[-1][1], again[probe]
+        if dead_end(ps, ph, c[-1][0], probe):
+            continue
+        if c[0][1] != ps2:
+            add("High", "Search", "Status changes between requests", f"{probe} answered {c[0][1]}, then {ps2}", probe)
+        elif ps == 200:
+            add("High", "Search", "Missing pages answer 200 (soft 404)", f"{probe} answered 200 twice", probe)
+        elif ps and ps not in (404, 410):
+            add("Medium", "Search", "Missing pages don't answer 404", f"{probe} ended with {ps}", probe)
+    for u in targets:
+        if got[u][0][0] and again[u] and got[u][0][0] != again[u]:
+            add("High", "Search", "Status changes between requests", f"{u} answered {got[u][0][0]}, then {again[u]}", u)
 
-    # Other bots should get the same head as Googlebot.
-    with cf.ThreadPoolExecutor(3) as pool:
-        others = dict(zip([a for a in AGENTS if a != "Googlebot"], pool.map(lambda a: fetch(final, a), [a for a in AGENTS if a != "Googlebot"])))
-    base_page = L.Page()
-    base_page.feed(body.decode("utf-8", "replace"))
-    for agent, (code, _, html, _) in others.items():
-        p = L.Page()
+    # Other bots, asked with two Accept headers, should get what Googlebot gets. This is what the
+    # server sends to that User-Agent string from here; the real crawler may still be treated differently.
+    sample = [final] + [u for u, _ in saved.values() if u != final][:1]
+    base = {u: (got[u][0][0], got[u][0][1], got[u][0][2]) for u in sample}
+    combos = [(a, k, u) for a in AGENTS for k in ACCEPTS for u in sample if (a, k) != ("Googlebot", "browser-style")]
+    with cf.ThreadPoolExecutor(6) as pool:
+        bots = dict(zip(combos, pool.map(lambda c: fetch(c[2], c[0], ACCEPTS[c[1]]), combos)))
+    metrics["bot_requests"] = []
+    for (agent, acc, u), (code, hdrs, html, _) in bots.items():
+        bcode, bhdrs, bhtml = base[u]
+        ctype = hdrs.get("content-type", "").split(";")[0].strip()
+        btype = bhdrs.get("content-type", "").split(";")[0].strip()
+        metrics["bot_requests"].append({"user_agent": agent, "accept": ACCEPTS[acc], "url": u, "status": code, "content_type": ctype})
+        who = f"User-Agent {agent}, Accept {ACCEPTS[acc]}"
+        p, bp = L.Page(), L.Page()
         p.feed(html.decode("utf-8", "replace"))
-        if code != status:
-            add("High", "Search", f"{agent} gets a different status", f"{code} instead of {status}", final)
-        elif (p.robots, p.canon) != (base_page.robots, base_page.canon):
-            add("High", "Search", f"{agent} gets different robots or canonical tags", f"robots {p.robots} canonical {p.canon}", final)
-        elif base_page.words >= L.SHELL_WORDS and p.words < L.SHELL_WORDS:
-            add("High", "Search", f"{agent} gets a near-empty page", f"{p.words} words of text", final)
+        bp.feed(bhtml.decode("utf-8", "replace"))
+        if code != bcode:
+            add("High", "Search", f"{agent} gets a different status", f"{code} instead of {bcode} ({who})", u)
+        elif ctype != btype:
+            add("Low", "Search", f"{agent} gets a different format", f"{ctype} instead of {btype} ({who})", u)
+        elif (p.robots, p.canon) != (bp.robots, bp.canon):
+            add("High", "Search", f"{agent} gets different robots or canonical tags", f"robots {p.robots} canonical {p.canon} ({who})", u)
+        elif bp.words >= L.SHELL_WORDS and p.words < L.SHELL_WORDS:
+            add("High", "Search", f"{agent} gets a near-empty page", f"{p.words} words of text ({who})", u)
 
     order = {"High": 0, "Medium": 1, "Low": 2}
     findings.sort(key=lambda f: (order[f["severity"]], f["category"], f["title"]))

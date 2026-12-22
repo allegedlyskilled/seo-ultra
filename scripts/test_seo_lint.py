@@ -153,11 +153,20 @@ with tempfile.TemporaryDirectory() as d:
     (root / "e/index.html").write_text(STREAMED.format(words=WORDS))
     (root / "old").mkdir()
     (root / "old/index.html").write_text(GOOD.format(t="Old", u="/", words=WORDS).replace("<head>", '<head><meta name="robots" content="noindex">').replace('<a href="/about/">About</a>', ""))
+    (root / "g").mkdir()
+    (root / "g/index.html").write_text((root / "old/index.html").read_text())
+    (root / "f").mkdir()  # between </head> and <body>: a DOM parser would move these back into the head
+    (root / "f/index.html").write_text(GOOD.format(t="F", u="/f/", words=WORDS).replace("<title>F</title>", "")
+                                       .replace("</head>", '</head><title>F</title>'))
     (root / "robots.txt").write_text("User-agent: *\nDisallow: /_next/\n\nUser-agent: OAI-SearchBot\nUser-agent: GPTBot\n"
-                                     "Disallow: /\n\nUser-agent: Google-Extended\nDisallow: /\n")
+                                     "Disallow: /\n\nUser-agent: Google-Extended\nDisallow: /\n\n"
+                                     "User-agent: bingbot\nDisallow: /_next/\nDisallow: /g/\n")
     _, F = L.lint(root)
+    assert rules_for(F, "g/index.html") == {"canonical-noindex", "robots-hides-noindex"}, rules_for(F, "g/index.html")
+    assert [f["message"] for f in F if f["file"] == "g/index.html" and f["rule"] == "robots-hides-noindex"][0].startswith("noindex, but robots.txt disallows it (bingbot: Disallow: /g/)")
+    assert "metadata-in-body" in rules_for(F, "f/index.html"), rules_for(F, "f/index.html")
     assert rules_for(F, "e/index.html") == {"canonical-in-body", "metadata-in-body", "og-missing"}, rules_for(F, "e/index.html")
-    assert [f["message"] for f in F if f["rule"] == "metadata-in-body"][0].startswith("description, title after <body>")
+    assert [f["message"] for f in F if f["rule"] == "metadata-in-body"][0].startswith("description, title after </head>")
     assert rules_for(F, "old/index.html") == {"canonical-noindex"}, rules_for(F, "old/index.html")
     assert rules_for(F, "index.html") == {"no-site-name", "og-missing", "no-favicon"}, rules_for(F, "index.html")
     assert rules_for(F, "robots.txt") == {"robots-blocks-ai-search", "robots-google-extended", "robots-blocks-assets"}

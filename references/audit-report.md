@@ -41,6 +41,8 @@ One lab load on this machine's connection. For what visitors get, see PageSpeed 
 ## Not checked
 
 <Search Console data, pages past the sitemap limit, logged-in pages, anything the browser pass couldn't reach>
+
+Bot checks send a crawler's User-Agent string from this machine with two Accept headers. They show what the server returns to that string, not what the real crawler gets: the CDN may treat verified crawlers differently.
 ````
 
 ## Severity

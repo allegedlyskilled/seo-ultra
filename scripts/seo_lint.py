@@ -38,7 +38,7 @@ RULES = {  # id: (default severity, message)
     "no-sitemap": ("warn", "no sitemap found (robots.txt Sitemap line, sitemap.xml or a sitemap index); fine for a small, well-linked site"),
     "robots-blocks-index": ("error", "SEO.md says index, but robots.txt disallows it ({x})"),
     "robots-blocks-page": ("warn", "robots.txt disallows it ({x}); it can still be indexed from links, without its content"),
-    "robots-hides-noindex": ("warn", "noindex, but robots.txt disallows it ({x}), so the noindex is never read"),
+    "robots-hides-noindex": ("error", "noindex, but robots.txt disallows it ({x}), so the noindex is never read and the URL can still be indexed from links"),
     "sitemap-other-host":("error", "sitemap.xml lists {x}, which isn't on the site's host"),
     "broken-link": ("error", "internal link to {x}, which isn't in the site"),
     "jsonld-invalid": ("error", "JSON-LD block doesn't parse ({x})"),
@@ -47,8 +47,8 @@ RULES = {  # id: (default severity, message)
     "rating-markup": ("warn", "{x} markup: only for real reviews shown on this page, never invented"),
     "empty-shell": ("warn", "the HTML as served has {x} words of text; crawlers and link previews may see a blank page until scripts run"),
     "js-robots": ("warn", "robots meta set from a script; Google may skip rendering a noindex page, so set it in the HTML"),
-    "canonical-in-body": ("error", "rel=canonical is after <body>; Google only accepts it in <head> (Next.js streams non-prerendered metadata there)"),
-    "metadata-in-body": ("warn", "{x} after <body> (Next.js streaming metadata); prerender the metadata so every client gets it in <head>"),
+    "canonical-in-body": ("error", "rel=canonical is after </head>; Google only accepts it in <head> (Next.js streams non-prerendered metadata there)"),
+    "metadata-in-body": ("warn", "{x} after </head> (Next.js streaming metadata); prerender the metadata so every client gets it in <head>"),
     "canonical-noindex": ("warn", "noindex plus a canonical to {x}; Google's handling of the pair is undefined, so pick one"),
     "orphan-page": ("warn", "indexable, but no other page links to it"),
     "no-site-name": ("warn", "home page has no WebSite JSON-LD with a name, so Google may label results with the bare domain"),
@@ -89,7 +89,7 @@ class Page(HTMLParser):
         self.robots, self.canon, self.links, self.jsonld = [], [], [], []
         self.h1 = self.img_no_alt = self.words = self.scripts = 0
         self.js_robots = False
-        self.in_body = set()  # head-only tags found after <body>: title, description, robots, canonical
+        self.in_body = set()  # head-only tags found after </head> or <body>: title, description, robots, canonical
         self.next_assets = False  # serves Next.js chunks from /_next/
         self.og, self.favicon = {}, False
         self.insecure = []  # files the page loads over http://
@@ -142,6 +142,8 @@ class Page(HTMLParser):
             self._skip += 1
 
     def handle_endtag(self, tag):
+        # A DOM parser would move tags found after </head> back into the head; this tokenizer doesn't.
+        self._body |= tag == "head"
         text = "".join(self._buf)
         if tag == "title" and self._in == "title":
             self.title = text.strip()
@@ -455,6 +457,12 @@ def lint(root, seo_path=None, base=None):
                 add(rel, "robots-hides-noindex", "Disallow: " + hit)
             elif not decided:
                 add(rel, "robots-blocks-page", "Disallow: " + hit)
+        elif p.noindex and not hit:  # bots with their own group; a site-wide block is reported on robots.txt instead
+            for bot in ("bingbot",) + AI_SEARCH_BOTS:
+                own = robots_rules(robots_txt, bot) if robots_has_group(robots_txt, bot) else []
+                if own and not blocked_by(own, "/") and blocked_by(own, url):
+                    add(rel, "robots-hides-noindex", f"{bot}: Disallow: {blocked_by(own, url)}")
+                    break
         site_named = False
         for raw in p.jsonld:
             try:
